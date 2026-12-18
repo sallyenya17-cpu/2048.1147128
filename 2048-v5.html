@@ -1,0 +1,1224 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>2048</title>
+  <style>
+    /* =========================================
+       1. 深藍莫蘭迪色系 CSS 變數
+       ========================================= */
+    :root {
+      --bg-canvas: #EEF2F5;
+      --surface-elevated: #F9FBFD;
+      --surface-subtle: #E2E8EE;
+      --board-frame: #CBD5DF;
+      --cell-slot: #DDE5EC;
+
+      --accent-main: #3B5978;
+      --accent-hover: #2A435C;
+      --accent-soft: #E5ECF3;
+
+      --ink-primary: #1E2D3D;
+      --ink-secondary: #536577;
+      --ink-muted: #8293A3;
+      --border-hairline: #C8D3DE;
+
+      --shadow-card: 0 2px 10px rgba(30, 45, 61, 0.05);
+      --shadow-board: 0 10px 26px rgba(30, 45, 61, 0.08);
+
+      --radius-xl: 18px;
+      --radius-md: 10px;
+      --radius-sm: 8px;
+
+      /* 動態棋盤參數（由 JS 依 3x3 ~ 7x7 自動調整） */
+      --grid-size: 4;
+      --grid-gap: 8px;
+      --board-pad: 10px;
+      --tile-radius: 9px;
+      --font-scale: 1;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    body {
+      font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", -apple-system, sans-serif;
+      background-color: var(--bg-canvas);
+      color: var(--ink-primary);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* 主容器限制寬度，兼顧電腦與手機 RWD */
+    .game-container {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* =========================================
+       2. 頂部標題（2048 跳色）與計分區
+       ========================================= */
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .title-box {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .title-box h1 {
+      font-size: 2.15rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      line-height: 1.05;
+      display: inline-flex;
+    }
+
+    /* 2048 跳色設計：「2、4」為深海靛藍，「0、8」為柔和莫蘭迪冰霧藍 */
+    .digit-navy {
+      color: #1B365D;
+    }
+
+    .digit-sand {
+      color: #7FA3C4;
+    }
+
+    .scores-wrapper {
+      display: flex;
+      gap: 8px;
+    }
+
+    .score-card {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 8px 12px;
+      min-width: 82px;
+      text-align: center;
+      box-shadow: var(--shadow-card);
+      position: relative;
+      transition: transform 0.18s ease;
+    }
+
+    .score-card.pop {
+      transform: scale(1.05);
+    }
+
+    .score-label {
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      letter-spacing: 0.04em;
+    }
+
+    .score-value {
+      font-size: 1.22rem;
+      font-weight: 700;
+      color: var(--ink-primary);
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .crown-badge {
+      display: none;
+      position: absolute;
+      top: -8px;
+      right: -4px;
+      background: var(--accent-main);
+      color: #F9FBFD;
+      font-size: 0.62rem;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 999px;
+      letter-spacing: 0.02em;
+    }
+
+    .crown-badge.show {
+      display: inline-block;
+      animation: fadeScale 0.25s ease;
+    }
+
+    /* =========================================
+       3. 棋盤尺寸選擇列（3x3 ~ 7x7 純選項）
+       ========================================= */
+    .size-selector-bar {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 4px;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 4px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .size-btn {
+      min-height: 34px;
+      border: none;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      color: var(--ink-secondary);
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .size-btn:hover {
+      background: var(--surface-subtle);
+      color: var(--ink-primary);
+    }
+
+    .size-btn.active {
+      background: var(--accent-main);
+      color: #F9FBFD;
+      font-weight: 700;
+    }
+
+    /* =========================================
+       4. 控制按鈕列（重新開始、回上一步、音效、說明）
+       ========================================= */
+    .controls-row {
+      display: grid;
+      grid-template-columns: 1.15fr 1.25fr auto auto;
+      gap: 8px;
+    }
+
+    .btn {
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 8px 12px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+      background: var(--surface-elevated);
+      color: var(--ink-primary);
+      box-shadow: var(--shadow-card);
+    }
+
+    .btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    .btn-primary {
+      background: var(--accent-main);
+      border-color: var(--accent-main);
+      color: #F9FBFD;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .btn-undo {
+      background: var(--accent-soft);
+      border-color: #BCCAD8;
+      color: var(--accent-hover);
+    }
+
+    .btn-undo:hover:not(:disabled) {
+      background: #D8E3EE;
+    }
+
+    /* 剛按過回上一步、尚未移動前：灰白且無法點擊 */
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      background: #E4E8EC;
+      border-color: #D0D7DE;
+      color: #9AA5B1;
+      box-shadow: none;
+    }
+
+    .btn-icon {
+      padding: 8px 12px;
+      color: var(--ink-secondary);
+    }
+
+    .btn-icon:hover {
+      background: var(--surface-subtle);
+      color: var(--ink-primary);
+    }
+
+    /* =========================================
+       5. 遊戲主棋盤與深藍莫蘭迪階梯方塊
+       ========================================= */
+    .board-wrapper {
+      background: var(--board-frame);
+      border: 1px solid var(--border-hairline);
+      padding: var(--board-pad);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-board);
+      position: relative;
+      touch-action: none;
+    }
+
+    .grid-container {
+      display: grid;
+      grid-template-columns: repeat(var(--grid-size), 1fr);
+      grid-template-rows: repeat(var(--grid-size), 1fr);
+      gap: var(--grid-gap);
+      aspect-ratio: 1 / 1;
+      width: 100%;
+    }
+
+    .tile {
+      background: var(--cell-slot);
+      border-radius: var(--tile-radius);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: calc(clamp(1.2rem, 5.4vw, 1.85rem) * var(--font-scale));
+      color: var(--ink-primary);
+      transition: background-color 0.14s ease, color 0.14s ease;
+      overflow: hidden;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tile-new {
+      animation: popAppear 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+
+    .tile-merged {
+      animation: popMerge 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+
+    /* 深藍莫蘭迪低飽和階梯色票 */
+    .tile[data-val="2"]    { background: #F7FAFC; color: #36495C; border: 1px solid #D6E0E9; }
+    .tile[data-val="4"]    { background: #E3ECF3; color: #2D4053; border: 1px solid #C8D6E3; }
+    .tile[data-val="8"]    { background: #BDD0E0; color: #1E2F40; }
+    .tile[data-val="16"]   { background: #94B0C7; color: #F9FBFD; }
+    .tile[data-val="32"]   { background: #7192AE; color: #F9FBFD; }
+    .tile[data-val="64"]   { background: #547796; color: #F9FBFD; }
+    .tile[data-val="128"]  { background: #416280; color: #F9FBFD; font-size: calc(clamp(1.05rem, 4.7vw, 1.6rem) * var(--font-scale)); }
+    .tile[data-val="256"]  { background: #33516E; color: #F9FBFD; font-size: calc(clamp(1.05rem, 4.7vw, 1.6rem) * var(--font-scale)); }
+    .tile[data-val="512"]  { background: #26415C; color: #F9FBFD; font-size: calc(clamp(1.05rem, 4.7vw, 1.6rem) * var(--font-scale)); }
+    .tile[data-val="1024"] { background: #1B324A; color: #F2F7FB; font-size: calc(clamp(0.92rem, 4vw, 1.35rem) * var(--font-scale)); }
+    .tile[data-val="2048"] { background: #122438; color: #F2F7FB; outline: 2px solid #7FA3C4; font-size: calc(clamp(0.92rem, 4vw, 1.35rem) * var(--font-scale)); }
+    .tile[data-val="super"]{ background: #0B1929; color: #F2F7FB; outline: 2px solid #6B94B8; font-size: calc(clamp(0.84rem, 3.6vw, 1.2rem) * var(--font-scale)); }
+
+    /* =========================================
+       6. 底部提示與極簡彈窗（慶祝 / Game Over）
+       ========================================= */
+    .footer-hint {
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+      padding: 4px 8px;
+      line-height: 1.5;
+    }
+
+    .footer-hint strong {
+      color: var(--ink-secondary);
+      font-weight: 600;
+    }
+
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(20, 34, 48, 0.45);
+      backdrop-filter: blur(2px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+
+    .modal-overlay.active {
+      display: flex;
+      animation: fadeIn 0.18s ease;
+    }
+
+    .modal-card {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-xl);
+      padding: 24px 20px;
+      width: 100%;
+      max-width: 348px;
+      text-align: center;
+      box-shadow: 0 16px 36px rgba(20, 34, 48, 0.18);
+    }
+
+    .modal-icon {
+      font-size: 2.1rem;
+      color: var(--accent-main);
+      margin-bottom: 8px;
+    }
+
+    .result-illustration {
+      width: 112px;
+      height: 112px;
+      margin: 0 auto 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .result-illustration svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .anim-float {
+      animation: gentleFloat 1.6s ease-in-out infinite;
+    }
+
+    .tear-drop {
+      animation: tearFall 1.2s ease-in infinite;
+    }
+
+    .tear-drop-delay {
+      animation: tearFall 1.2s ease-in 0.6s infinite;
+    }
+
+    .modal-title {
+      font-size: 1.3rem;
+      font-weight: 700;
+      color: var(--ink-primary);
+      margin-bottom: 8px;
+    }
+
+    .modal-title.gameover-title {
+      font-size: 1.55rem;
+      font-weight: 800;
+      color: #2A435C;
+      letter-spacing: 0.08em;
+    }
+
+    .modal-desc {
+      font-size: 0.9rem;
+      color: var(--ink-secondary);
+      line-height: 1.65;
+      margin-bottom: 18px;
+    }
+
+    .rules-list {
+      text-align: left;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      font-size: 0.85rem;
+      color: var(--ink-secondary);
+      line-height: 1.7;
+      margin-bottom: 18px;
+      list-style-position: inside;
+    }
+
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+    }
+
+    .modal-actions .btn {
+      flex: 1;
+    }
+
+    @keyframes popAppear {
+      0% { transform: scale(0.65); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    @keyframes popMerge {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.09); }
+      100% { transform: scale(1); }
+    }
+
+    @keyframes fadeScale {
+      0% { transform: scale(0.7); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    @keyframes gentleFloat {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-4px); }
+    }
+
+    @keyframes tearFall {
+      0% { opacity: 0; transform: translateY(0); }
+      25% { opacity: 0.9; }
+      100% { opacity: 0; transform: translateY(14px); }
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    /* 極窄手機螢幕微調 (375px 以下) */
+    @media (max-width: 375px) {
+      .title-box h1 { font-size: 1.8rem; }
+      .score-card { min-width: 70px; padding: 6px 8px; }
+      .size-btn { font-size: 0.76rem; }
+      .btn { font-size: 0.78rem; padding: 8px 6px; }
+    }
+  </style>
+</head>
+<body>
+
+  <main class="game-container">
+    <!-- 頂部：極簡跳色標題與計分區 -->
+    <header class="header-row">
+      <div class="title-box">
+        <h1><span class="digit-navy">2</span><span class="digit-sand">0</span><span class="digit-navy">4</span><span class="digit-sand">8</span></h1>
+      </div>
+      <div class="scores-wrapper">
+        <div class="score-card" id="scoreCard">
+          <div class="score-label">分數</div>
+          <div class="score-value" id="currentScore">0</div>
+        </div>
+        <div class="score-card" id="bestCard">
+          <span class="crown-badge" id="crownBadge">NEW</span>
+          <div class="score-label" id="bestLabel">4×4 最佳</div>
+          <div class="score-value" id="bestScore">0</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 棋盤尺寸選擇列（3x3 ~ 7x7 純選項） -->
+    <section class="size-selector-bar" aria-label="選擇棋盤尺寸">
+      <button type="button" class="size-btn" data-size="3">3×3</button>
+      <button type="button" class="size-btn active" data-size="4">4×4</button>
+      <button type="button" class="size-btn" data-size="5">5×5</button>
+      <button type="button" class="size-btn" data-size="6">6×6</button>
+      <button type="button" class="size-btn" data-size="7">7×7</button>
+    </section>
+
+    <!-- 控制列：重新開始、回上一步、音效開關、規則說明 -->
+    <section class="controls-row" aria-label="遊戲控制按鈕">
+      <button type="button" class="btn btn-primary" id="newGameBtn">↻ 重新開始</button>
+      <button type="button" class="btn btn-undo" id="undoBtn">↩ 回上一步</button>
+      <button type="button" class="btn btn-icon" id="soundBtn" aria-label="切換音效" title="切換音效">🔊</button>
+      <button type="button" class="btn btn-icon" id="rulesBtn" aria-label="玩法說明" title="玩法說明">?</button>
+    </section>
+
+    <!-- 中央動態尺寸遊戲棋盤 -->
+    <section class="board-wrapper" id="boardWrapper" aria-label="2048 遊戲棋盤">
+      <div class="grid-container" id="gridContainer"></div>
+    </section>
+
+    <!-- 底部操作提示 -->
+    <footer class="footer-hint">
+      桌機：<strong>方向鍵 / WASD</strong> · 手機：<strong>上下左右滑動</strong>
+    </footer>
+  </main>
+
+  <!-- 彈窗 1：第一步無法回上一步告示 -->
+  <div class="modal-overlay" id="firstStepModal" role="dialog" aria-modal="true" aria-labelledby="firstStepTitle">
+    <div class="modal-card">
+      <div class="modal-icon">↩</div>
+      <h2 class="modal-title" id="firstStepTitle">第一步無法回上一步</h2>
+      <p class="modal-desc">目前還在開局第一步，尚未產生可還原的步驟。</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" id="closeFirstStepBtn">知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 2：玩法說明 -->
+  <div class="modal-overlay" id="rulesModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-icon">2048</div>
+      <h2 class="modal-title">玩法說明</h2>
+      <ul class="rules-list">
+        <li>支援 <strong>3×3 至 7×7</strong> 棋盤，各尺寸進度與最佳成績獨立保存。</li>
+        <li>使用<strong>方向鍵</strong>或<strong>滑動</strong>讓相同數字合併加倍。</li>
+        <li>「<strong>回上一步</strong>」不限次數，但<strong>不能連續按</strong>——按過一次後需先滑動／移動一步才能再按。</li>
+        <li>達到 <strong>2048</strong> 時會跳出慶祝畫面，可選擇「繼續遊戲」挑戰更高分。</li>
+      </ul>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" id="closeRulesBtn">知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 3：達成 2048 慶祝 / GAME OVER 結束畫面 -->
+  <div class="modal-overlay" id="resultModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="result-illustration" id="resultIllustration"></div>
+      <h2 class="modal-title" id="resultTitle">GAME OVER</h2>
+      <p class="modal-desc" id="resultDesc"></p>
+      <div class="modal-actions" id="resultActions"></div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================
+       1. 遊戲狀態與常數設定
+       ========================================= */
+    const STORAGE_KEY = 'morandi_navy_2048_v13';
+    const SIZES = [3, 4, 5, 6, 7];
+
+    const SIZE_CONFIG = {
+      3: { gap: '10px', pad: '12px', radius: '12px', fontScale: 1.18 },
+      4: { gap: '8px',  pad: '10px', radius: '10px', fontScale: 1.00 },
+      5: { gap: '7px',  pad: '9px',  radius: '9px',  fontScale: 0.84 },
+      6: { gap: '6px',  pad: '8px',  radius: '8px',  fontScale: 0.72 },
+      7: { gap: '5px',  pad: '7px',  radius: '7px',  fontScale: 0.62 }
+    };
+
+    const CELEBRATE_SVG = `
+      <svg class="anim-float" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="60" cy="64" r="36" fill="#E5ECF3" stroke="#3B5978" stroke-width="2.5"/>
+        <polygon points="48,30 53,21 60,28 67,21 72,30" fill="#7FA3C4" stroke="#2A435C" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M46 58 Q50 52 54 58" stroke="#1E2D3D" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+        <path d="M66 58 Q70 52 74 58" stroke="#1E2D3D" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+        <path d="M51 70 Q60 79 69 70" stroke="#3B5978" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+        <circle cx="26" cy="34" r="3" fill="#7FA3C4"/>
+        <circle cx="94" cy="34" r="3" fill="#7192AE"/>
+        <rect x="38" y="96" width="44" height="18" rx="9" fill="#3B5978"/>
+        <text x="60" y="108" text-anchor="middle" font-size="10" font-weight="700" fill="#F9FBFD">2048</text>
+      </svg>
+    `;
+
+    const CRYING_SVG = `
+      <svg class="anim-float" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="60" cy="66" r="36" fill="#DDE5EC" stroke="#3B5978" stroke-width="2.5"/>
+        <path d="M43 55 L53 59" stroke="#1E2D3D" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M77 55 L67 59" stroke="#1E2D3D" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="48" cy="64" r="3.4" fill="#1E2D3D"/>
+        <circle cx="72" cy="64" r="3.4" fill="#1E2D3D"/>
+        <line class="tear-drop" x1="44" y1="69" x2="44" y2="84" stroke="#648DAE" stroke-width="3" stroke-linecap="round"/>
+        <line class="tear-drop-delay" x1="76" y1="69" x2="76" y2="84" stroke="#648DAE" stroke-width="3" stroke-linecap="round"/>
+        <path d="M52 79 Q56 74 60 78 Q64 74 68 79" stroke="#1E2D3D" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+      </svg>
+    `;
+
+    let gridSize = 4;
+    let modesState = {};
+    let soundEnabled = true;
+    let isLocked = false;
+    let newTiles = [];
+    let mergedTiles = [];
+
+    // DOM 元素快取
+    const gridContainer = document.getElementById('gridContainer');
+    const currentScoreEl = document.getElementById('currentScore');
+    const bestScoreEl = document.getElementById('bestScore');
+    const bestLabelEl = document.getElementById('bestLabel');
+    const scoreCardEl = document.getElementById('scoreCard');
+    const crownBadgeEl = document.getElementById('crownBadge');
+    const undoBtn = document.getElementById('undoBtn');
+    const soundBtn = document.getElementById('soundBtn');
+    const newGameBtn = document.getElementById('newGameBtn');
+    const rulesBtn = document.getElementById('rulesBtn');
+    const firstStepModal = document.getElementById('firstStepModal');
+    const closeFirstStepBtn = document.getElementById('closeFirstStepBtn');
+    const rulesModal = document.getElementById('rulesModal');
+    const closeRulesBtn = document.getElementById('closeRulesBtn');
+    const resultModal = document.getElementById('resultModal');
+    const resultIllustration = document.getElementById('resultIllustration');
+    const resultTitle = document.getElementById('resultTitle');
+    const resultDesc = document.getElementById('resultDesc');
+    const resultActions = document.getElementById('resultActions');
+    const boardWrapper = document.getElementById('boardWrapper');
+    const sizeButtons = document.querySelectorAll('.size-btn');
+
+    function getCurrentMode() {
+      return modesState[gridSize];
+    }
+
+    function createFreshModeState(size, existingBest = 0) {
+      const freshBoard = Array.from({ length: size }, () => Array(size).fill(0));
+      const state = {
+        board: freshBoard,
+        score: 0,
+        bestScore: existingBest,
+        historyStack: [],
+        undoCoolingDown: false,
+        hasWon: false,
+        isNewRecord: false
+      };
+
+      const initialTiles = size >= 7 ? 3 : 2;
+      for (let i = 0; i < initialTiles; i++) {
+        spawnTileOnBoard(state.board, size);
+      }
+      return state;
+    }
+
+    function initAllModesState() {
+      modesState = {};
+      SIZES.forEach(size => {
+        modesState[size] = createFreshModeState(size, 0);
+      });
+    }
+
+    function hasAnyModalOpen() {
+      return (
+        firstStepModal.classList.contains('active') ||
+        rulesModal.classList.contains('active') ||
+        resultModal.classList.contains('active')
+      );
+    }
+
+    /* =========================================
+       2. Web Audio API 輕量音效合成（免外部音檔）
+       ========================================= */
+    let audioCtx = null;
+    function playTone(type) {
+      if (!soundEnabled) return;
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        const now = audioCtx.currentTime;
+        if (type === 'move') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(280, now);
+          osc.frequency.exponentialRampToValueAtTime(340, now + 0.055);
+          gain.gain.setValueAtTime(0.05, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+          osc.start(now);
+          osc.stop(now + 0.055);
+        } else if (type === 'merge') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(450, now);
+          osc.frequency.exponentialRampToValueAtTime(675, now + 0.11);
+          gain.gain.setValueAtTime(0.1, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+          osc.start(now);
+          osc.stop(now + 0.11);
+        } else if (type === 'undo') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(460, now);
+          osc.frequency.exponentialRampToValueAtTime(290, now + 0.11);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+          osc.start(now);
+          osc.stop(now + 0.11);
+        } else if (type === 'win') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(523.25, now);
+          osc.frequency.setValueAtTime(659.25, now + 0.1);
+          osc.frequency.setValueAtTime(783.99, now + 0.2);
+          gain.gain.setValueAtTime(0.13, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+          osc.start(now);
+          osc.stop(now + 0.34);
+        } else if (type === 'gameover') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(350, now);
+          osc.frequency.exponentialRampToValueAtTime(195, now + 0.32);
+          gain.gain.setValueAtTime(0.1, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+          osc.start(now);
+          osc.stop(now + 0.32);
+        }
+      } catch (e) {
+        // 忽略自動播放限制錯誤
+      }
+    }
+
+    /* =========================================
+       3. 動態套用棋盤尺寸樣式與資料存取
+       ========================================= */
+    function applyGridStyles(size) {
+      const cfg = SIZE_CONFIG[size] || SIZE_CONFIG[4];
+      const root = document.documentElement;
+      root.style.setProperty('--grid-size', size);
+      root.style.setProperty('--grid-gap', cfg.gap);
+      root.style.setProperty('--board-pad', cfg.pad);
+      root.style.setProperty('--tile-radius', cfg.radius);
+      root.style.setProperty('--font-scale', cfg.fontScale);
+
+      bestLabelEl.textContent = `${size}×${size} 最佳`;
+
+      sizeButtons.forEach(btn => {
+        btn.classList.toggle('active', Number(btn.dataset.size) === size);
+      });
+    }
+
+    function saveGameData() {
+      const payload = {
+        gridSize,
+        modesState,
+        soundEnabled
+      };
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      } catch (e) {
+        console.warn('無法寫入 localStorage', e);
+      }
+    }
+
+    function loadGameData() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return false;
+        const data = JSON.parse(raw);
+        if (!data.modesState || typeof data.modesState !== 'object') return false;
+
+        initAllModesState();
+        SIZES.forEach(size => {
+          const savedMode = data.modesState[size];
+          if (savedMode && Array.isArray(savedMode.board) && savedMode.board.length === size) {
+            modesState[size] = {
+              board: savedMode.board,
+              score: Number(savedMode.score) || 0,
+              bestScore: Number(savedMode.bestScore) || 0,
+              historyStack: Array.isArray(savedMode.historyStack) ? savedMode.historyStack : [],
+              undoCoolingDown: Boolean(savedMode.undoCoolingDown),
+              hasWon: Boolean(savedMode.hasWon),
+              isNewRecord: Boolean(savedMode.isNewRecord)
+            };
+          }
+        });
+
+        const savedSize = Number(data.gridSize);
+        gridSize = SIZES.includes(savedSize) ? savedSize : 4;
+        soundEnabled = data.soundEnabled !== false;
+        applyGridStyles(gridSize);
+        return true;
+      } catch (e) {
+        console.warn('讀取存檔失敗，將開啟新局', e);
+      }
+      return false;
+    }
+
+    /* =========================================
+       4. 遊戲核心邏輯
+       ========================================= */
+    function startNewGame(targetSize = gridSize) {
+      gridSize = targetSize;
+      applyGridStyles(gridSize);
+
+      const prevBest = modesState[gridSize] ? modesState[gridSize].bestScore : 0;
+      modesState[gridSize] = createFreshModeState(gridSize, prevBest);
+      newTiles = [];
+      mergedTiles = [];
+      resultModal.classList.remove('active');
+
+      updateUI();
+      saveGameData();
+    }
+
+    function switchGridSize(targetSize) {
+      if (targetSize === gridSize) return;
+      saveGameData();
+      gridSize = targetSize;
+      newTiles = [];
+      mergedTiles = [];
+      applyGridStyles(gridSize);
+      updateUI();
+      saveGameData();
+    }
+
+    function spawnTileOnBoard(targetBoard, size) {
+      const emptyCells = [];
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (targetBoard[r][c] === 0) emptyCells.push({ r, c });
+        }
+      }
+      if (emptyCells.length === 0) return null;
+      const chosen = emptyCells[Math.floor(Math.random() * emptyCells.length)];
+      targetBoard[chosen.r][chosen.c] = Math.random() < 0.9 ? 2 : 4;
+      return `${chosen.r}-${chosen.c}`;
+    }
+
+    function addRandomTile() {
+      const mode = getCurrentMode();
+      const coord = spawnTileOnBoard(mode.board, gridSize);
+      if (coord) {
+        newTiles.push(coord);
+        return true;
+      }
+      return false;
+    }
+
+    function slideAndMergeRow(row) {
+      let arr = row.filter(val => val !== 0);
+      let gained = 0;
+      let mergedIndices = [];
+
+      for (let i = 0; i < arr.length - 1; i++) {
+        if (arr[i] === arr[i + 1]) {
+          arr[i] *= 2;
+          gained += arr[i];
+          arr[i + 1] = 0;
+          mergedIndices.push(i);
+          i++;
+        }
+      }
+
+      arr = arr.filter(val => val !== 0);
+      while (arr.length < gridSize) {
+        arr.push(0);
+      }
+      return { newRow: arr, gained, mergedIndices };
+    }
+
+    function move(direction) {
+      if (isLocked || hasAnyModalOpen()) {
+        return;
+      }
+
+      const mode = getCurrentMode();
+      const snapshotBoard = mode.board.map(row => [...row]);
+      const snapshotScore = mode.score;
+
+      let moved = false;
+      let totalGained = 0;
+      newTiles = [];
+      mergedTiles = [];
+
+      const nextBoard = Array.from({ length: gridSize }, () => Array(gridSize).fill(0));
+
+      for (let i = 0; i < gridSize; i++) {
+        let line = [];
+        for (let j = 0; j < gridSize; j++) {
+          if (direction === 'left')  line.push(mode.board[i][j]);
+          if (direction === 'right') line.push(mode.board[i][gridSize - 1 - j]);
+          if (direction === 'up')    line.push(mode.board[j][i]);
+          if (direction === 'down')  line.push(mode.board[gridSize - 1 - j][i]);
+        }
+
+        const { newRow, gained, mergedIndices } = slideAndMergeRow(line);
+        totalGained += gained;
+
+        for (let j = 0; j < gridSize; j++) {
+          let r, c;
+          if (direction === 'left')  { r = i; c = j; }
+          if (direction === 'right') { r = i; c = gridSize - 1 - j; }
+          if (direction === 'up')    { r = j; c = i; }
+          if (direction === 'down')  { r = gridSize - 1 - j; c = i; }
+
+          nextBoard[r][c] = newRow[j];
+          if (mode.board[r][c] !== nextBoard[r][c]) {
+            moved = true;
+          }
+          if (mergedIndices.includes(j)) {
+            mergedTiles.push(`${r}-${c}`);
+          }
+        }
+      }
+
+      if (!moved) return;
+
+      isLocked = true;
+      setTimeout(() => { isLocked = false; }, 110);
+
+      mode.undoCoolingDown = false;
+
+      if (!Array.isArray(mode.historyStack)) {
+        mode.historyStack = [];
+      }
+      mode.historyStack.push({ board: snapshotBoard, score: snapshotScore });
+      if (mode.historyStack.length > 50) {
+        mode.historyStack.shift();
+      }
+
+      mode.board = nextBoard;
+      mode.score += totalGained;
+
+      if (totalGained > 0) {
+        playTone('merge');
+        scoreCardEl.classList.remove('pop');
+        void scoreCardEl.offsetWidth;
+        scoreCardEl.classList.add('pop');
+      } else {
+        playTone('move');
+      }
+
+      if (mode.score > mode.bestScore) {
+        mode.bestScore = mode.score;
+        mode.isNewRecord = true;
+      }
+
+      addRandomTile();
+      updateUI();
+      saveGameData();
+
+      checkGameStatus();
+    }
+
+    function handleUndoClick() {
+      if (isLocked || hasAnyModalOpen()) return;
+
+      const mode = getCurrentMode();
+      if (mode.undoCoolingDown) return;
+
+      if (!Array.isArray(mode.historyStack) || mode.historyStack.length === 0) {
+        firstStepModal.classList.add('active');
+        return;
+      }
+
+      const prev = mode.historyStack.pop();
+      mode.board = prev.board.map(row => [...row]);
+      mode.score = prev.score;
+      mode.undoCoolingDown = true;
+      newTiles = [];
+      mergedTiles = [];
+
+      playTone('undo');
+      updateUI();
+      saveGameData();
+    }
+
+    function checkGameStatus() {
+      const mode = getCurrentMode();
+
+      if (!mode.hasWon) {
+        let reached2048 = mode.score >= 2048;
+        if (!reached2048) {
+          for (let r = 0; r < gridSize; r++) {
+            for (let c = 0; c < gridSize; c++) {
+              if (mode.board[r][c] >= 2048) {
+                reached2048 = true;
+                break;
+              }
+            }
+            if (reached2048) break;
+          }
+        }
+
+        if (reached2048) {
+          mode.hasWon = true;
+          saveGameData();
+          playTone('win');
+          showCelebrateModal();
+          return;
+        }
+      }
+
+      if (!canMove()) {
+        playTone('gameover');
+        showGameOverModal();
+      }
+    }
+
+    function canMove() {
+      const mode = getCurrentMode();
+      for (let r = 0; r < gridSize; r++) {
+        for (let c = 0; c < gridSize; c++) {
+          if (mode.board[r][c] === 0) return true;
+          if (c < gridSize - 1 && mode.board[r][c] === mode.board[r][c + 1]) return true;
+          if (r < gridSize - 1 && mode.board[r][c] === mode.board[r + 1][c]) return true;
+        }
+      }
+      return false;
+    }
+
+    /* =========================================
+       5. 畫面渲染與結算彈窗控制
+       ========================================= */
+    function updateSoundButtonOnly() {
+      soundBtn.textContent = soundEnabled ? '🔊' : '🔇';
+    }
+
+    function updateUI() {
+      const mode = getCurrentMode();
+      currentScoreEl.textContent = mode.score;
+      bestScoreEl.textContent = mode.bestScore || 0;
+      crownBadgeEl.classList.toggle('show', Boolean(mode.isNewRecord));
+      updateSoundButtonOnly();
+
+      undoBtn.textContent = '↩ 回上一步';
+      undoBtn.disabled = Boolean(mode.undoCoolingDown);
+
+      gridContainer.innerHTML = '';
+      for (let r = 0; r < gridSize; r++) {
+        for (let c = 0; c < gridSize; c++) {
+          const val = mode.board[r][c];
+          const tile = document.createElement('div');
+          tile.className = 'tile';
+
+          if (val > 0) {
+            tile.textContent = val;
+            tile.dataset.val = val <= 2048 ? String(val) : 'super';
+            const coord = `${r}-${c}`;
+            if (newTiles.includes(coord)) tile.classList.add('tile-new');
+            if (mergedTiles.includes(coord)) tile.classList.add('tile-merged');
+          }
+
+          gridContainer.appendChild(tile);
+        }
+      }
+    }
+
+    function showCelebrateModal() {
+      const mode = getCurrentMode();
+      resultIllustration.innerHTML = CELEBRATE_SVG;
+      resultTitle.className = 'modal-title';
+      resultTitle.textContent = '達成 2048';
+      resultDesc.innerHTML = `目前得分 <strong>${mode.score}</strong> 分，已達成里程碑。`;
+      resultActions.innerHTML = '';
+
+      const continueBtn = document.createElement('button');
+      continueBtn.type = 'button';
+      continueBtn.className = 'btn btn-primary';
+      continueBtn.textContent = '繼續遊戲';
+      continueBtn.onclick = () => {
+        resultModal.classList.remove('active');
+        if (!canMove()) {
+          playTone('gameover');
+          showGameOverModal();
+        }
+      };
+      resultActions.appendChild(continueBtn);
+
+      resultModal.classList.add('active');
+    }
+
+    function showGameOverModal() {
+      const mode = getCurrentMode();
+      resultIllustration.innerHTML = CRYING_SVG;
+      resultTitle.className = 'modal-title gameover-title';
+      resultTitle.textContent = 'GAME OVER';
+      resultDesc.innerHTML = `棋盤已無可移動的方塊<br>本局最終得分：<strong>${mode.score}</strong> 分`;
+      resultActions.innerHTML = '';
+
+      const playAgainBtn = document.createElement('button');
+      playAgainBtn.type = 'button';
+      playAgainBtn.className = 'btn btn-primary';
+      playAgainBtn.textContent = '再玩一局';
+      playAgainBtn.onclick = () => startNewGame(gridSize);
+      resultActions.appendChild(playAgainBtn);
+
+      resultModal.classList.add('active');
+    }
+
+    /* =========================================
+       6. 事件監聽（鍵盤、手機觸控滑動、尺寸切換、按鈕）
+       ========================================= */
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') {
+        firstStepModal.classList.remove('active');
+        rulesModal.classList.remove('active');
+        return;
+      }
+
+      const keyMap = {
+        ArrowUp: 'up', KeyW: 'up',
+        ArrowDown: 'down', KeyS: 'down',
+        ArrowLeft: 'left', KeyA: 'left',
+        ArrowRight: 'right', KeyD: 'right'
+      };
+      if (keyMap[e.code]) {
+        e.preventDefault();
+        move(keyMap[e.code]);
+      }
+    });
+
+    let touchStartX = 0;
+    let touchStartY = 0;
+
+    boardWrapper.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 0) {
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+      }
+    }, { passive: true });
+
+    boardWrapper.addEventListener('touchend', (e) => {
+      if (e.changedTouches.length === 0) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+
+      if (Math.max(absX, absY) < 28) return;
+
+      if (absX > absY) {
+        move(dx > 0 ? 'right' : 'left');
+      } else {
+        move(dy > 0 ? 'down' : 'up');
+      }
+    }, { passive: true });
+
+    sizeButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        switchGridSize(Number(btn.dataset.size));
+      });
+    });
+
+    newGameBtn.addEventListener('click', () => {
+      const mode = getCurrentMode();
+      if (mode.score > 0 && canMove()) {
+        if (!confirm(`確定要重新開始 ${gridSize}×${gridSize} 這一局嗎？`)) return;
+      }
+      startNewGame(gridSize);
+    });
+
+    undoBtn.addEventListener('click', handleUndoClick);
+
+    closeFirstStepBtn.addEventListener('click', () => {
+      firstStepModal.classList.remove('active');
+    });
+
+    firstStepModal.addEventListener('click', (e) => {
+      if (e.target === firstStepModal) firstStepModal.classList.remove('active');
+    });
+
+    soundBtn.addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      if (soundEnabled) playTone('move');
+      updateSoundButtonOnly();
+      saveGameData();
+    });
+
+    rulesBtn.addEventListener('click', () => rulesModal.classList.add('active'));
+    closeRulesBtn.addEventListener('click', () => rulesModal.classList.remove('active'));
+    rulesModal.addEventListener('click', (e) => {
+      if (e.target === rulesModal) rulesModal.classList.remove('active');
+    });
+
+    if (!loadGameData()) {
+      initAllModesState();
+      applyGridStyles(4);
+    }
+    updateUI();
+    saveGameData();
+
+    if (!canMove()) {
+      showGameOverModal();
+    }
+  </script>
+</body>
+</html>
